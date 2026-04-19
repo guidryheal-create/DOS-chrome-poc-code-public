@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TF.js WebGPU Stress Test</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgpu@4.22.0/dist/tf-backend-webgpu.min.js"></script>
+
+<style>
+body { background:#111; color:#eee; font-family:monospace; margin:0; padding:1rem; }
+canvas { border:1px solid #444; display:block; margin-bottom:1rem; }
+pre { background:#000; padding:0.5rem; border:1px solid #333; max-height:200px; overflow:auto; }
+</style>
+</head>
+
+<body>
+
+<h3>TF.js WebGPU Stress Test / Memory Monitor</h3>
+
+<canvas id="canvas" width="256" height="256"></canvas>
+
+<pre id="log"></pre>
+<pre id="tfmem"></pre>
+
+<script>
+const logEl = document.getElementById("log");
+const memEl = document.getElementById("tfmem");
+const canvas = document.getElementById("canvas");
+const gl = canvas.getContext("webgl");
+
+// Online Javascript Editor for free
+// Write, Edit and Run your Javascript code using JS Online Compiler
+let buf = new ArrayBuffer(8 * 8);
+
+let u8 = new Uint8Array(buf); // size issue
+let u16 = new Uint16Array(buf);
+let u32 = new Uint32Array(buf);
+let f32 = new Float32Array(buf);
+
+u32[0] = 0xbf100050// 0xbf800000; //65536;  
+// -1 the base type for int and float biass the math
+// overflow seems to fill the rest of the buffer so we can write in it
+// mean the shellcode byte mean special type buffer + right byte instruct to fit [i]
+// also mean we overight the buffer memory even if [i] should take indent i -> more like i: with low level to byte from base type hard coded 1 mean float or int base bytes unless not overflowed ? based type can t overflow index i ? but still behave like base type trying to be interpreted as uint something
+f32[1] = 65536655366553665536655366553665536655366553665536; //65536; // show an address
+
+let math = u16[0]  * u32[1]
+
+
+function logState(label, math, view) {
+
+  console.log(label);
+  console.log("  math:", math);
+  console.log("  math|0 (int32 view):", math | 0);
+  console.log("  isNaN:", Number.isNaN(math));
+  console.log("  isFinite:", Number.isFinite(math));
+  console.log("  byteLength:", view );
+  console.log("----");
+}
+
+function make_ops(math){
+    // instenciate a buffer 
+    // console.log(math * 4)
+    const buffer = new ArrayBuffer(math * 4); 
+    let u8 = new Uint8Array(buf); // size issue
+    let u16 = new Uint16Array(buf);
+    let u32 = new Uint32Array(buf);
+    let view = new Float32Array(buf); 
+    // not assigned still filled
+
+    return view
+}
+
+
+// --- hot function we "train" ----------------------------------------
+
+function weirdMath(a, b) {
+  // encourage int-like ops during warmup
+  let x = Math.imul(a, b);   // 32-bit multiply
+  x = (x + 12345) | 0;       // keep in int32 range
+
+  // mix with float operations (forces potential deopt later)
+  let y = x / 3;
+
+  return y;
+}
+
+function makeWeirdPixels(width, height) {
+  const size = width * height * 4;
+  const buf = new ArrayBuffer(size);
+  const u8 = new Uint8ClampedArray(buf);
+  const f32 = new Float32Array(buf);
+
+  // Fill with edge-case float patterns
+  for (let i = 0; i < f32.length; i++) {
+    if (i % 5 === 0) f32[i] = NaN;
+    else if (i % 5 === 1) f32[i] = Infinity;
+    else if (i % 5 === 2) f32[i] = -Infinity;
+    else if (i % 5 === 3) f32[i] = -0;
+    else f32[i] = Math.random() * 1e38; // very large
+  }
+
+  return u8;
+}
+
+function drawWeirdCanvas(view) {
+
+  const ctx = canvas.getContext("2d");
+  // const pixels = makeWeirdPixels(64, 64);
+  // need to fill the canvas
+  const img = new ImageData(view, 64, 64);
+
+  ctx.putImageData(img, 0, 0);
+}
+
+// drawWeirdCanvas();
+
+// --- hot function we "train" ----------------------------------------
+
+function makeBufferFromMath(a, b) {
+  // encourage int-like ops during warmup
+  let x = Math.imul(a, b);   // 32-bit multiply
+  x = (x + 12345) | 0;       // keep in int32 range
+
+  // mix with float operations (forces potential deopt later)
+  let y = x / 3;
+
+  return y;
+}
+
+const cases = [
+  { a: 10, b: 20, label: "normal ints" },
+  { a: -1, b: 0, label: "negative * zero" },
+  { a: 0, b: 0, label: "zero" },
+  { a: 0x7fffffff, b: 2, label: "int32 overflow via imul" },
+  { a: Infinity, b: 2, label: "Infinity" },
+  { a: NaN, b: 1, label: "NaN" },
+  { a: -0, b: 5, label: "negative zero" },
+];
+
+console.log(math) // somehow still exist then don t is it pointer to math
+
+// --- warmup loop (important for JIT) --------------------------------
+for (const c of cases) {
+    console.log(c)
+    for (let i = 0; i < 100000; i++) {
+      try {
+          let math = 0
+          math = weirdMath(i, i + 1);
+          let view = make_ops(math)
+          logState(c.label, math, view)
+      } catch {
+        console.log("math", math)
+      }
+    }
+    try {
+        u32[0] = c.a
+        u32[1] = c.b
+        let math = weirdMath(f32[0], f32[1]);
+        let view = make_ops(math);
+        drawWeirdCanvas(view);
+        logState(c.label, math, view);
+    } catch {
+        console.log("error", c.label)
+    }
+}
+
+
+
+  
+  
+
+
+
+</script>
+</body>
+</html>
